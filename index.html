@@ -233,6 +233,10 @@ function stopSources(){
 function tick(){
   if (!eng.playing || !cur) return;
   const c = ctx;
+  // Esto corre aunque la pantalla esté apagada (la animación de pantalla no): título de la notificación y fin de reproducción
+  const act = activeEntry();
+  if (act && act.id !== lastMetaId){ lastMetaId = act.id; const s = cur.sections.find(x=>x.id===act.id); if (s) setMeta(s.name); }
+  if (!act && eng.queueId==null && !eng.paused && eng.sched.every(e=>c.currentTime>=e.end)){ stopPlay(); return; }
   while (eng.queueId!=null && eng.nextTime - c.currentTime < 0.6){
     const sec = cur.sections.find(s=>s.id===eng.queueId);
     if (!sec){ eng.queueId = nextAfter(eng.queueId) ; break; }
@@ -264,19 +268,55 @@ async function startPlay(fromId, offset=0){
   await c.resume();
   eng.queueId = id; eng.rep = 0; eng.firstOffset = offset; eng.nextTime = c.currentTime + 0.08;
   clearInterval(eng.timer); tick(); eng.timer = setInterval(tick, 100);
-  setupMediaSession(); renderTransport();
+  keepAlive(true); setupMediaSession(); setPS("playing"); renderTransport();
 }
 function stopPlay(){
   clearInterval(eng.timer); stopSources();
   eng.playing=false; eng.paused=false; eng.queueId=null;
   if (ctx && ctx.state==="suspended") ctx.resume();
+  keepAlive(false); setPS("none"); lastMetaId = null;
   setStatus("Listo"); renderTransport(); paintActive(null,0);
+}
+async function pauseEngine(){
+  if (!eng.playing || eng.paused) return;
+  eng.paused = true; keepAlive(false); await ctx.suspend(); setPS("paused"); renderTransport();
+}
+async function resumeEngine(){
+  if (!eng.playing || !eng.paused) return;
+  eng.paused = false; await ctx.resume(); keepAlive(true); setPS("playing"); renderTransport();
 }
 async function togglePlay(){
   if (!eng.playing) return startPlay();
-  if (eng.paused){ await ctx.resume(); eng.paused=false; } else { await ctx.suspend(); eng.paused=true; }
-  renderTransport();
+  return eng.paused ? resumeEngine() : pauseEngine();
 }
+function skipTrack(dir){                       // pista anterior / siguiente (entre las marcadas)
+  const sel = selectedSecs(); if (!sel.length) return;
+  const a = activeEntry(); let i = a ? sel.findIndex(s=>s.id===a.id) : -1;
+  if (i < 0) i = dir > 0 ? -1 : 0;
+  startPlay(sel[(i + dir + sel.length) % sel.length].id);
+}
+
+/* Controles en la notificación / pantalla de bloqueo.
+   Chrome solo los muestra si suena un <audio> normal, así que mantenemos uno en silencio mientras suena el motor. */
+let keepEl = null, lastMetaId = null;
+function silentWavUrl(sec=10, sr=8000){
+  const n = sr*sec, b = new ArrayBuffer(44+n*2), v = new DataView(b);
+  const w = (o,s)=>{ for (let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  w(0,"RIFF"); v.setUint32(4,36+n*2,true); w(8,"WAVEfmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40,n*2,true);
+  return URL.createObjectURL(new Blob([b], {type:"audio/wav"}));
+}
+function keepAlive(on){
+  try {
+    if (!keepEl){
+      keepEl = new Audio(); keepEl.src = silentWavUrl(); keepEl.loop = true; keepEl.setAttribute("playsinline","");
+      keepEl.onpause = () => { if (eng.playing && !eng.paused) pauseEngine(); };   // botón de pausa del sistema
+      keepEl.onplay  = () => { if (eng.playing && eng.paused) resumeEngine(); };
+    }
+    if (on) keepEl.play().catch(()=>{}); else keepEl.pause();
+  } catch(e){}
+}
+const setPS = s => { try { if ("mediaSession" in navigator) navigator.mediaSession.playbackState = s; } catch(e){} };
 function activeEntry(){
   if (!ctx) return null; const now = ctx.currentTime;
   return eng.sched.find(e => now>=e.start && now<e.end) || null;
@@ -350,6 +390,7 @@ function frame(){
     if (a && !seeking){
       const len = a.b - a.a, rel = Math.min(len, Math.max(0, a.off + (ctx.currentTime-a.start)*a.rate - a.a));
       paintActive(a.id, rel/len, rel, len);
+      if (a.id !== lastMetaId){ lastMetaId = a.id; const s = cur.sections.find(x=>x.id===a.id); if (s) setMeta(s.name); }
     }
     else if (eng.queueId==null && eng.sched.every(e=>ctx.currentTime>=e.end) && !eng.paused) stopPlay();
     eng.sched = eng.sched.filter(e => e.end > ctx.currentTime - 1);
@@ -554,12 +595,24 @@ $("#rate").onchange = () => { saveSettings(); restartHere(); };
 $("#reps").onchange = e => { settings.reps = +e.target.value; saveSettings(); };
 $("#loop").onchange = e => { settings.loop = +e.target.value; saveSettings(); };
 
+function setMeta(secName){
+  if (!("mediaSession" in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: secName || (cur ? cur.name : "Coro Loop"), artist: cur ? cur.name : "Coro Loop", album: "Coro Loop",
+      artwork: [{src:"icon-512.png", sizes:"512x512", type:"image/png"}, {src:"icon-192.png", sizes:"192x192", type:"image/png"}]
+    });
+  } catch(e){}
+}
 function setupMediaSession(){
   if (!("mediaSession" in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({title: cur ? cur.name : "Coro Loop", artist:"Coro Loop"});
-  navigator.mediaSession.setActionHandler("play", togglePlay);
-  navigator.mediaSession.setActionHandler("pause", togglePlay);
-  navigator.mediaSession.setActionHandler("stop", stopPlay);
+  setMeta();
+  const h = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch(e){} };
+  h("play",  () => eng.playing ? resumeEngine() : startPlay());
+  h("pause", pauseEngine);
+  h("stop",  stopPlay);
+  h("previoustrack", () => skipTrack(-1));
+  h("nexttrack",     () => skipTrack(+1));
 }
 
 /* ---------- Recibir audios compartidos desde WhatsApp (Android) ---------- */

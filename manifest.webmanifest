@@ -18,7 +18,7 @@
     "enctype": "multipart/form-data",
     "params": {
       "files": [
-        { "name": "audios", "accept": ["audio/*", "application/octet-stream", ".coroloop", ".opus", ".ogg", ".m4a", ".mp3", ".aac", ".wav"] }
+        { "name": "audios", "accept": ["audio/*", "video/*", "application/octet-stream", ".coroloop", ".opus", ".ogg", ".m4a", ".mp3", ".aac", ".wav", ".mp4", ".mov", ".webm"] }
       ]
     }
   }

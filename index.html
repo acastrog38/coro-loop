@@ -1,0 +1,444 @@
+﻿<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Coro Loop</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#5b3df5">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{
+  --bg:#f6f5fb; --card:#fff; --text:#1c1b24; --muted:#6b6a78; --accent:#5b3df5; --accent-text:#fff;
+  --line:#e3e1ee; --active:#ece8ff; --danger:#c62850;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#15141c; --card:#1f1e29; --text:#eeedf5; --muted:#9d9bb0; --accent:#8b74ff; --accent-text:#10101a;
+    --line:#32303f; --active:#2c2748; --danger:#ff6b8b; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+button,select,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;padding:0}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+h1{margin:0 0 8px;font-size:18px}
+.piece-row{display:flex;gap:8px}
+.piece-row select{flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.chip{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);white-space:nowrap}
+.chip.danger{color:var(--danger)}
+main{padding:12px 16px;max-width:640px;margin:0 auto}
+.listhead{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:14px;margin:4px 0 8px}
+.listhead button{color:var(--accent);padding:4px 6px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.row{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;padding:8px 10px;overflow:hidden}
+.row.active{background:var(--active);border-color:var(--accent)}
+.row input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
+.row .name{text-align:left;min-width:0;padding:6px 0}
+.row .name b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .name small{color:var(--muted)}
+.row .acts{display:flex}
+.row .acts button{width:30px;height:34px;color:var(--muted);font-size:16px}
+.row .acts button.on{color:var(--accent)}
+.row .range{grid-column:1/-1;display:grid;gap:6px;padding:4px 0 8px;font-size:14px;color:var(--muted)}
+.row .range[hidden]{display:none}
+.row .range label{display:flex;flex-direction:column;gap:2px}
+.row .range input[type=range]{width:100%;accent-color:var(--accent)}
+.row .range .chip{justify-self:start;padding:6px 10px;font-size:13px}
+.row .bar{position:absolute;left:0;bottom:0;height:3px;width:100%;background:transparent}
+.row .bar i{display:block;height:100%;width:0;background:var(--accent)}
+.empty{text-align:center;color:var(--muted);padding:32px 8px}
+.add{display:block;width:100%;margin-top:12px;padding:14px;border:2px dashed var(--line);border-radius:12px;color:var(--accent);text-align:center;font-weight:600}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom));z-index:6}
+.panel{max-width:640px;margin:0 auto;display:grid;gap:8px}
+.transport{display:flex;align-items:center;justify-content:center;gap:16px}
+.play{width:60px;height:60px;border-radius:50%;background:var(--accent);color:var(--accent-text);font-size:26px;display:grid;place-items:center}
+.stop{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);font-size:18px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;font-size:14px;color:var(--muted)}
+.opts label{display:flex;flex-direction:column;gap:2px}
+.opts select,.opts input[type=range]{width:100%}
+.opts select{padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+.opts input[type=range]{accent-color:var(--accent)}
+.summary{text-align:center;font-size:13px;color:var(--muted)}
+#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 14px;border-radius:10px;
+  font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:90%}
+#toast.on{opacity:1}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--text);max-width:420px;width:calc(100% - 32px)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog select,dialog input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);margin:6px 0}
+dialog .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+dialog .btns .primary{background:var(--accent);color:var(--accent-text);padding:10px 16px;border-radius:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎶 Coro Loop</h1>
+  <div class="piece-row">
+    <select id="pieceSel" aria-label="Pieza"></select>
+    <button class="chip" id="newPiece">＋</button>
+    <button class="chip" id="renPiece">✎</button>
+    <button class="chip danger" id="delPiece">🗑</button>
+  </div>
+</header>
+
+<main>
+  <div class="listhead">
+    <span id="summary"></span>
+    <span><button id="selAll">Todas</button><button id="selNone">Ninguna</button></span>
+  </div>
+  <ul id="list"></ul>
+  <button class="add" id="addBtn">＋ Añadir audios</button>
+  <input type="file" id="file" accept="audio/*,.opus,.ogg,.m4a,.mp3,.wav,.aac" multiple hidden>
+</main>
+
+<footer>
+  <div class="panel">
+    <div class="transport">
+      <button class="stop" id="stopBtn" aria-label="Detener">■</button>
+      <button class="play" id="playBtn" aria-label="Reproducir">▶</button>
+    </div>
+    <div class="opts">
+      <label>Velocidad: <span id="rateLbl">100%</span>
+        <input type="range" id="rate" min="50" max="125" step="5" value="100"></label>
+      <label>Repetir cada sección
+        <select id="reps">
+          <option value="1">1 vez</option><option value="2">2 veces</option><option value="3">3 veces</option>
+          <option value="4">4 veces</option><option value="8">8 veces</option><option value="0">Sin fin</option>
+        </select></label>
+      <label>Al terminar
+        <select id="loop"><option value="1">Volver a empezar (loop)</option><option value="0">Parar</option></select></label>
+      <label>&nbsp;<span id="status" style="padding-top:6px">Listo</span></label>
+    </div>
+  </div>
+</footer>
+
+<div id="toast"></div>
+
+<dialog id="shareDlg">
+  <form method="dialog" id="shareForm">
+    <b id="shareTitle">Añadir audios a…</b>
+    <select id="shareSel"></select>
+    <input type="text" id="shareNew" placeholder="Nombre de la nueva pieza" hidden>
+    <div class="btns"><button value="cancel" class="chip">Cancelar</button><button value="ok" class="primary">Añadir</button></div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
+let toastT;
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("on"),3200); }
+
+/* ---------- Almacenamiento (IndexedDB) ---------- */
+let db;
+function openDB(){
+  return new Promise((res,rej)=>{
+    const r = indexedDB.open("coro-loop",1);
+    r.onupgradeneeded = () => r.result.createObjectStore("pieces",{keyPath:"id"});
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+const tx = (mode,fn) => new Promise((res,rej)=>{
+  const t = db.transaction("pieces",mode); const st = t.objectStore("pieces"); const out = fn(st);
+  t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
+});
+const savePiece = p => tx("readwrite", st => st.put(p));
+const deletePiece = id => tx("readwrite", st => st.delete(id));
+const loadPieces = () => tx("readonly", st => st.getAll());
+
+/* ---------- Estado ---------- */
+let pieces = [], cur = null;
+const bufs = new Map();           // id de sección -> AudioBuffer
+let ctx;
+const getCtx = () => ctx || (ctx = new (window.AudioContext || window.webkitAudioContext)());
+const settings = { rate:100, reps:1, loop:1 };
+try { Object.assign(settings, JSON.parse(localStorage.getItem("coro-settings")||"{}")); } catch(e){}
+const saveSettings = () => { try{ localStorage.setItem("coro-settings", JSON.stringify(settings)); }catch(e){} };
+
+async function ensureBuf(sec){
+  if (bufs.has(sec.id)) return bufs.get(sec.id);
+  try {
+    const ab = await sec.blob.arrayBuffer();
+    const b = await getCtx().decodeAudioData(ab);
+    bufs.set(sec.id, b); return b;
+  } catch(e){ toast("No se pudo leer «"+sec.name+"» en este dispositivo"); return null; }
+}
+
+/* ---------- Motor de reproducción (Web Audio, sin cortes) ---------- */
+const eng = { playing:false, paused:false, sched:[], queueId:null, rep:0, nextTime:0, firstOffset:0, timer:null };
+const rate = () => settings.rate/100;
+const selectedSecs = () => cur ? cur.sections.filter(s=>s.selected) : [];
+// Tramo A-B de cada sección (por defecto: toda la sección)
+const rangeA = s => s.a || 0;
+const rangeB = (s, total) => (s.b > 0 && s.b < total) ? s.b : total;
+const secLen = s => rangeB(s, s.duration) - rangeA(s);
+const fmt1 = s => Math.floor(s/60) + ":" + (s%60).toFixed(1).padStart(4,"0");
+const openRanges = new Set();
+
+function nextAfter(id){
+  const secs = cur.sections; const i = secs.findIndex(s=>s.id===id);
+  for (let k=i+1;k<secs.length;k++) if (secs[k].selected) return secs[k].id;
+  if (settings.loop){ const f = secs.find(s=>s.selected); return f ? f.id : null; }
+  return null;
+}
+function stopSources(){
+  for (const e of eng.sched){ try{ e.src.onended=null; e.src.stop(); e.src.disconnect(); }catch(_){} }
+  eng.sched = [];
+}
+function tick(){
+  if (!eng.playing || !cur) return;
+  const c = ctx;
+  while (eng.queueId!=null && eng.nextTime - c.currentTime < 0.6){
+    const sec = cur.sections.find(s=>s.id===eng.queueId);
+    if (!sec){ eng.queueId = nextAfter(eng.queueId) ; break; }
+    const buf = bufs.get(sec.id);
+    if (!buf){ ensureBuf(sec); break; }
+    const r = rate(), A = rangeA(sec), B = rangeB(sec, buf.duration);
+    const off = Math.min(Math.max(eng.firstOffset, A), B-0.05); eng.firstOffset = 0;
+    const len = B - off;
+    const src = c.createBufferSource(); src.buffer = buf; src.playbackRate.value = r; src.connect(c.destination);
+    const dur = len/r;
+    src.start(eng.nextTime, off, len);
+    eng.sched.push({src, id:sec.id, start:eng.nextTime, end:eng.nextTime+dur, off, rate:r, a:A, b:B});
+    eng.nextTime += dur;
+    eng.rep++;
+    if (settings.reps!==0 && eng.rep>=settings.reps){ eng.rep=0; eng.queueId = nextAfter(sec.id); }
+  }
+}
+async function startPlay(fromId, offset=0){
+  if (!cur) return;
+  const c = getCtx();
+  let id = fromId || (selectedSecs()[0] && selectedSecs()[0].id);
+  if (!id){ toast("Marca al menos una sección"); return; }
+  stopSources();
+  eng.playing = true; eng.paused = false; eng.queueId = null; setStatus("Cargando…"); renderTransport();
+  // decodifica lo marcado (y la sección de inicio) antes de arrancar
+  const need = new Set([id, ...selectedSecs().map(s=>s.id)]);
+  for (const s of cur.sections) if (need.has(s.id)) await ensureBuf(s);
+  if (!bufs.get(id)){ stopPlay(); return; }
+  await c.resume();
+  eng.queueId = id; eng.rep = 0; eng.firstOffset = offset; eng.nextTime = c.currentTime + 0.08;
+  clearInterval(eng.timer); tick(); eng.timer = setInterval(tick, 100);
+  setupMediaSession(); renderTransport();
+}
+function stopPlay(){
+  clearInterval(eng.timer); stopSources();
+  eng.playing=false; eng.paused=false; eng.queueId=null;
+  if (ctx && ctx.state==="suspended") ctx.resume();
+  setStatus("Listo"); renderTransport(); paintActive(null,0);
+}
+async function togglePlay(){
+  if (!eng.playing) return startPlay();
+  if (eng.paused){ await ctx.resume(); eng.paused=false; } else { await ctx.suspend(); eng.paused=true; }
+  renderTransport();
+}
+function activeEntry(){
+  if (!ctx) return null; const now = ctx.currentTime;
+  return eng.sched.find(e => now>=e.start && now<e.end) || null;
+}
+function restartHere(){ // al cambiar velocidad/selección en vivo
+  const a = activeEntry(); if (!eng.playing || !a) return;
+  const off = a.off + (ctx.currentTime - a.start)*a.rate;
+  startPlay(a.id, off);
+}
+
+/* ---------- UI ---------- */
+const list = $("#list");
+function setStatus(t){ $("#status").textContent = t; }
+function renderTransport(){
+  $("#playBtn").textContent = (eng.playing && !eng.paused) ? "⏸" : "▶";
+  $("#rateLbl").textContent = settings.rate + "%";
+  $("#rate").value = settings.rate; $("#reps").value = settings.reps; $("#loop").value = settings.loop;
+  if (eng.playing) setStatus(eng.paused ? "En pausa" : "Reproduciendo");
+}
+function renderPieces(){
+  const sel = $("#pieceSel");
+  sel.innerHTML = pieces.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("") || `<option>(sin piezas)</option>`;
+  if (cur) sel.value = cur.id;
+  $("#renPiece").disabled = $("#delPiece").disabled = !cur;
+}
+const esc = s => s.replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function renderList(){
+  if (!cur){ list.innerHTML = `<div class="empty">Crea tu primera pieza con el botón ＋ de arriba.</div>`; $("#addBtn").hidden = true; $("#summary").textContent=""; return; }
+  $("#addBtn").hidden = false;
+  if (!cur.sections.length){ list.innerHTML = `<div class="empty">Esta pieza no tiene audios todavía.<br>Pulsa «Añadir audios» o compártelos desde WhatsApp.</div>`; }
+  else list.innerHTML = cur.sections.map((s,i)=>`
+    <li class="row" data-id="${s.id}">
+      <input type="checkbox" ${s.selected?"checked":""} aria-label="Incluir en el loop">
+      <button class="name" data-act="play"><b>${esc(s.name)}</b><small>${fmt(secLen(s))}${(s.a||s.b)?" ✂":""} · toca para empezar</small></button>
+      <div class="acts">
+        <button data-act="range" class="${(s.a||s.b)?"on":""}" aria-label="Recortar tramo A-B">✂</button>
+        <button data-act="up" ${i===0?"disabled":""} aria-label="Subir">↑</button>
+        <button data-act="down" ${i===cur.sections.length-1?"disabled":""} aria-label="Bajar">↓</button>
+        <button data-act="ren" aria-label="Renombrar">✎</button>
+        <button data-act="del" aria-label="Quitar">✕</button>
+      </div>
+      <div class="range" ${openRanges.has(s.id)?"":"hidden"}>
+        <label>Inicio (A): <b data-l="a">${fmt1(rangeA(s))}</b>
+          <input type="range" data-r="a" min="0" max="${s.duration.toFixed(2)}" step="0.1" value="${rangeA(s)}"></label>
+        <label>Fin (B): <b data-l="b">${fmt1(rangeB(s,s.duration))}</b>
+          <input type="range" data-r="b" min="0" max="${s.duration.toFixed(2)}" step="0.1" value="${rangeB(s,s.duration)}"></label>
+        <button class="chip" data-act="rreset">Toda la sección</button>
+      </div>
+      <div class="bar"><i></i></div>
+    </li>`).join("");
+  const sel = selectedSecs();
+  $("#summary").textContent = `${sel.length} de ${cur.sections.length} · ${fmt(sel.reduce((a,s)=>a+secLen(s),0))}`;
+}
+let lastActive = null;
+function paintActive(id, frac){
+  if (id!==lastActive){
+    list.querySelectorAll(".row.active").forEach(r=>{ r.classList.remove("active"); r.querySelector(".bar i").style.width="0"; });
+    if (id){ const r = list.querySelector(`.row[data-id="${id}"]`); if (r) r.classList.add("active"); }
+    lastActive = id;
+  }
+  if (id){ const r = list.querySelector(`.row[data-id="${id}"] .bar i`); if (r) r.style.width = (frac*100).toFixed(1)+"%"; }
+}
+function frame(){
+  if (eng.playing && ctx){
+    const a = activeEntry();
+    if (a) paintActive(a.id, Math.min(1, Math.max(0, (a.off + (ctx.currentTime-a.start)*a.rate - a.a)/(a.b-a.a))));
+    else if (eng.queueId==null && eng.sched.every(e=>ctx.currentTime>=e.end) && !eng.paused) stopPlay();
+    eng.sched = eng.sched.filter(e => e.end > ctx.currentTime - 1);
+  }
+  requestAnimationFrame(frame);
+}
+
+async function persist(){ if (cur) await savePiece(cur); }
+async function setCurrent(id){
+  stopPlay();
+  cur = pieces.find(p=>p.id===id) || null;
+  try{ localStorage.setItem("coro-last", cur?cur.id:""); }catch(e){}
+  renderPieces(); renderList();
+}
+async function createPiece(name){
+  if (name == null) name = prompt("Nombre de la pieza:", "") || "";
+  name = name.trim(); if (!name) return null;
+  const p = {id:uid(), name, sections:[]}; pieces.push(p); await savePiece(p); return p;
+}
+async function addFiles(files, piece){
+  files = [...files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  let ok=0, bad=0;
+  for (const f of files){
+    const sec = {id:uid(), name:f.name.replace(/\.[^.]+$/,""), selected:true, blob:f, duration:0};
+    const b = await ensureBuf(sec);
+    if (!b){ bad++; continue; }
+    sec.duration = b.duration; piece.sections.push(sec); ok++;
+  }
+  await savePiece(piece);
+  if (piece===cur) renderList();
+  toast(ok+" audio(s) añadido(s)"+(bad?` · ${bad} no se pudieron leer`:""));
+}
+
+/* eventos */
+$("#pieceSel").onchange = e => setCurrent(e.target.value);
+$("#newPiece").onclick = async()=>{ const p = await createPiece(); if (p) setCurrent(p.id); };
+$("#renPiece").onclick = async()=>{ const n=(prompt("Nuevo nombre:",cur.name)||"").trim(); if(n){cur.name=n; await persist(); renderPieces();} };
+$("#delPiece").onclick = async()=>{
+  if (!confirm(`¿Borrar la pieza «${cur.name}» y sus audios?`)) return;
+  stopPlay(); cur.sections.forEach(s=>bufs.delete(s.id)); await deletePiece(cur.id);
+  pieces = pieces.filter(p=>p!==cur); await setCurrent(pieces[0]?.id);
+};
+$("#addBtn").onclick = () => $("#file").click();
+$("#file").onchange = async e => { if (cur && e.target.files.length) await addFiles(e.target.files, cur); e.target.value=""; };
+$("#selAll").onclick = async()=>{ if(!cur)return; cur.sections.forEach(s=>s.selected=true); await persist(); renderList(); };
+$("#selNone").onclick = async()=>{ if(!cur)return; cur.sections.forEach(s=>s.selected=false); await persist(); renderList(); };
+
+// Deslizadores del tramo A-B
+list.addEventListener("input", e=>{
+  const k = e.target.dataset.r; if (!k) return;
+  const row = e.target.closest(".row"); const s = cur.sections.find(x=>x.id===row.dataset.id);
+  const v = +e.target.value, gap = 0.3;
+  let a = rangeA(s), b = rangeB(s, s.duration);
+  if (k==="a"){ a = Math.min(v, b-gap); e.target.value = a; } else { b = Math.max(v, a+gap); e.target.value = b; }
+  s.a = a <= 0 ? 0 : a; s.b = b >= s.duration-0.05 ? 0 : b;
+  row.querySelector('[data-l="a"]').textContent = fmt1(a);
+  row.querySelector('[data-l="b"]').textContent = fmt1(b);
+});
+list.addEventListener("change", async e=>{
+  const row = e.target.closest(".row"); if(!row) return;
+  const s = cur.sections.find(x=>x.id===row.dataset.id);
+  if (e.target.dataset.r){
+    await persist();
+    row.querySelector(".name small").textContent = `${fmt(secLen(s))}${(s.a||s.b)?" ✂":""} · toca para empezar`;
+    row.querySelector('[data-act="range"]').classList.toggle("on", !!(s.a||s.b));
+    const act = activeEntry(); if (act && act.id===s.id) restartHere();
+    return;
+  }
+  if (e.target.type!=="checkbox") return;
+  s.selected = e.target.checked;
+  await persist(); renderList(); paintActive(null,0); lastActive=null;
+  if (s.selected) ensureBuf(s);          // la selección se aplica en la siguiente sección
+});
+list.addEventListener("click", async e=>{
+  const btn = e.target.closest("button[data-act]"); if(!btn) return;
+  const row = btn.closest(".row"); const i = cur.sections.findIndex(x=>x.id===row.dataset.id); const s = cur.sections[i];
+  const act = btn.dataset.act;
+  if (act==="play") return startPlay(s.id);
+  if (act==="range"){ openRanges.has(s.id) ? openRanges.delete(s.id) : openRanges.add(s.id); lastActive=null; return renderList(); }
+  if (act==="rreset"){ s.a = 0; s.b = 0; await persist(); lastActive=null; renderList(); const x=activeEntry(); if (x && x.id===s.id) restartHere(); return; }
+  if (act==="up" && i>0) [cur.sections[i-1],cur.sections[i]] = [cur.sections[i],cur.sections[i-1]];
+  if (act==="down" && i<cur.sections.length-1) [cur.sections[i+1],cur.sections[i]] = [cur.sections[i],cur.sections[i+1]];
+  if (act==="ren"){ const n=(prompt("Nombre:",s.name)||"").trim(); if(n) s.name=n; }
+  if (act==="del"){ if(!confirm(`¿Quitar «${s.name}»?`)) return; cur.sections.splice(i,1); bufs.delete(s.id); }
+  await persist(); lastActive=null; renderList();
+});
+
+$("#playBtn").onclick = togglePlay;
+$("#stopBtn").onclick = stopPlay;
+$("#rate").oninput = e => { settings.rate = +e.target.value; $("#rateLbl").textContent = settings.rate+"%"; };
+$("#rate").onchange = () => { saveSettings(); restartHere(); };
+$("#reps").onchange = e => { settings.reps = +e.target.value; saveSettings(); };
+$("#loop").onchange = e => { settings.loop = +e.target.value; saveSettings(); };
+
+function setupMediaSession(){
+  if (!("mediaSession" in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({title: cur ? cur.name : "Coro Loop", artist:"Coro Loop"});
+  navigator.mediaSession.setActionHandler("play", togglePlay);
+  navigator.mediaSession.setActionHandler("pause", togglePlay);
+  navigator.mediaSession.setActionHandler("stop", stopPlay);
+}
+
+/* ---------- Recibir audios compartidos desde WhatsApp (Android) ---------- */
+async function handleShared(){
+  if (!/[?&]shared=/.test(location.search) || !("caches" in window)) return;
+  history.replaceState(null,"",location.pathname);
+  const cache = await caches.open("shared-files"); const reqs = await cache.keys(); if (!reqs.length) return;
+  const files = [];
+  for (const r of reqs){ const resp = await cache.match(r); const blob = await resp.blob();
+    const name = decodeURIComponent(new URL(r.url).pathname.split("/").pop());
+    files.push(new File([blob], name, {type: blob.type})); await cache.delete(r); }
+  const dlg = $("#shareDlg"), sel = $("#shareSel"), nn = $("#shareNew");
+  sel.innerHTML = pieces.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="__new">＋ Nueva pieza…</option>`;
+  if (cur) sel.value = cur.id; else sel.value="__new";
+  const upd = () => { nn.hidden = sel.value!=="__new"; }; sel.onchange = upd; upd();
+  $("#shareTitle").textContent = `Añadir ${files.length} audio(s) a…`;
+  dlg.onclose = async () => {
+    if (dlg.returnValue!=="ok") return;
+    let p;
+    if (sel.value==="__new"){ p = await createPiece(nn.value || "Nueva pieza"); } else p = pieces.find(x=>x.id===sel.value);
+    if (!p) return;
+    await setCurrent(p.id); await addFiles(files, p);
+  };
+  dlg.showModal();
+}
+
+/* ---------- Arranque ---------- */
+(async function init(){
+  db = await openDB();
+  pieces = await loadPieces();
+  let last = ""; try{ last = localStorage.getItem("coro-last")||""; }catch(e){}
+  cur = pieces.find(p=>p.id===last) || pieces[0] || null;
+  renderPieces(); renderList(); renderTransport(); frame();
+  handleShared();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+})();
+</script>
+</body>
+</html>

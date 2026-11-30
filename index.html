@@ -48,8 +48,14 @@ ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .row .range label{display:flex;flex-direction:column;gap:2px}
 .row .range input[type=range]{width:100%;accent-color:var(--accent)}
 .row .range .chip{justify-self:start;padding:6px 10px;font-size:13px}
-.row .bar{position:absolute;left:0;bottom:0;height:3px;width:100%;background:transparent}
-.row .bar i{display:block;height:100%;width:0;background:var(--accent)}
+.tool-row{display:flex;gap:8px;margin-top:8px}
+.tool-row .chip{flex:1;padding:8px 6px;font-size:14px}
+.chip:disabled{opacity:.4}
+.row .seek{grid-column:1/-1;display:flex;align-items:center;gap:10px;height:32px;touch-action:none;cursor:pointer;user-select:none}
+.row .seek .track{position:relative;flex:1;height:6px;border-radius:3px;background:var(--line)}
+.row .seek i{display:block;height:100%;width:0;background:var(--accent);border-radius:3px;position:relative}
+.row .seek i::after{content:"";position:absolute;right:-8px;top:50%;width:16px;height:16px;margin-top:-8px;border-radius:50%;background:var(--accent)}
+.row .seek .tm{font-size:12px;color:var(--muted);min-width:88px;text-align:right;font-variant-numeric:tabular-nums}
 .empty{text-align:center;color:var(--muted);padding:32px 8px}
 .add{display:block;width:100%;margin-top:12px;padding:14px;border:2px dashed var(--line);border-radius:12px;color:var(--accent);text-align:center;font-weight:600}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);
@@ -83,6 +89,11 @@ dialog .btns .primary{background:var(--accent);color:var(--accent-text);padding:
     <button class="chip" id="renPiece">✎</button>
     <button class="chip danger" id="delPiece">🗑</button>
   </div>
+  <div class="tool-row">
+    <button class="chip" id="lockBtn">🔓 Bloquear</button>
+    <button class="chip" id="expBtn">⬆ Exportar</button>
+    <button class="chip" id="impBtn">⬇ Importar</button>
+  </div>
 </header>
 
 <main>
@@ -93,6 +104,7 @@ dialog .btns .primary{background:var(--accent);color:var(--accent-text);padding:
   <ul id="list"></ul>
   <button class="add" id="addBtn">＋ Añadir audios</button>
   <input type="file" id="file" accept="audio/*,.opus,.ogg,.m4a,.mp3,.wav,.aac" multiple hidden>
+  <input type="file" id="impFile" multiple hidden>
 </main>
 
 <footer>
@@ -261,49 +273,57 @@ function renderPieces(){
   const sel = $("#pieceSel");
   sel.innerHTML = pieces.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("") || `<option>(sin piezas)</option>`;
   if (cur) sel.value = cur.id;
-  $("#renPiece").disabled = $("#delPiece").disabled = !cur;
+  $("#renPiece").disabled = $("#delPiece").disabled = !cur || !!cur.locked;
+  $("#lockBtn").disabled = $("#expBtn").disabled = !cur;
+  $("#lockBtn").textContent = (cur && cur.locked) ? "🔒 Bloqueada" : "🔓 Bloquear";
 }
 const esc = s => s.replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function renderList(){
   if (!cur){ list.innerHTML = `<div class="empty">Crea tu primera pieza con el botón ＋ de arriba.</div>`; $("#addBtn").hidden = true; $("#summary").textContent=""; return; }
-  $("#addBtn").hidden = false;
+  $("#addBtn").hidden = !!cur.locked;
   if (!cur.sections.length){ list.innerHTML = `<div class="empty">Esta pieza no tiene audios todavía.<br>Pulsa «Añadir audios» o compártelos desde WhatsApp.</div>`; }
-  else list.innerHTML = cur.sections.map((s,i)=>`
+  else list.innerHTML = cur.sections.map((s,i)=>{ const L = !!cur.locked; return `
     <li class="row" data-id="${s.id}">
       <input type="checkbox" ${s.selected?"checked":""} aria-label="Incluir en el loop">
       <button class="name" data-act="play"><b>${esc(s.name)}</b><small>${fmt(secLen(s))}${(s.a||s.b)?" ✂":""} · toca para empezar</small></button>
-      <div class="acts">
+      <div class="acts">${L ? "" : `
         <button data-act="range" class="${(s.a||s.b)?"on":""}" aria-label="Recortar tramo A-B">✂</button>
         <button data-act="up" ${i===0?"disabled":""} aria-label="Subir">↑</button>
         <button data-act="down" ${i===cur.sections.length-1?"disabled":""} aria-label="Bajar">↓</button>
         <button data-act="ren" aria-label="Renombrar">✎</button>
-        <button data-act="del" aria-label="Quitar">✕</button>
+        <button data-act="del" aria-label="Quitar">✕</button>`}
       </div>
-      <div class="range" ${openRanges.has(s.id)?"":"hidden"}>
+      ${L ? "" : `<div class="range" ${openRanges.has(s.id)?"":"hidden"}>
         <label>Inicio (A): <b data-l="a">${fmt1(rangeA(s))}</b>
           <input type="range" data-r="a" min="0" max="${s.duration.toFixed(2)}" step="0.1" value="${rangeA(s)}"></label>
         <label>Fin (B): <b data-l="b">${fmt1(rangeB(s,s.duration))}</b>
           <input type="range" data-r="b" min="0" max="${s.duration.toFixed(2)}" step="0.1" value="${rangeB(s,s.duration)}"></label>
         <button class="chip" data-act="rreset">Toda la sección</button>
-      </div>
-      <div class="bar"><i></i></div>
-    </li>`).join("");
+      </div>`}
+      <div class="seek" aria-label="Posición dentro de la sección"><div class="track"><i></i></div><span class="tm"></span></div>
+    </li>`; }).join("");
   const sel = selectedSecs();
   $("#summary").textContent = `${sel.length} de ${cur.sections.length} · ${fmt(sel.reduce((a,s)=>a+secLen(s),0))}`;
 }
-let lastActive = null;
-function paintActive(id, frac){
+let lastActive = null, seeking = false;
+function paintActive(id, frac=0, pos=0, len=0){
   if (id!==lastActive){
-    list.querySelectorAll(".row.active").forEach(r=>{ r.classList.remove("active"); r.querySelector(".bar i").style.width="0"; });
+    list.querySelectorAll(".row.active").forEach(r=>{ r.classList.remove("active"); r.querySelector(".seek i").style.width="0"; r.querySelector(".tm").textContent=""; });
     if (id){ const r = list.querySelector(`.row[data-id="${id}"]`); if (r) r.classList.add("active"); }
     lastActive = id;
   }
-  if (id){ const r = list.querySelector(`.row[data-id="${id}"] .bar i`); if (r) r.style.width = (frac*100).toFixed(1)+"%"; }
+  if (id){
+    const r = list.querySelector(`.row[data-id="${id}"]`);
+    if (r){ r.querySelector(".seek i").style.width = (frac*100).toFixed(1)+"%"; r.querySelector(".tm").textContent = fmt1(pos)+" / "+fmt1(len); }
+  }
 }
 function frame(){
   if (eng.playing && ctx){
     const a = activeEntry();
-    if (a) paintActive(a.id, Math.min(1, Math.max(0, (a.off + (ctx.currentTime-a.start)*a.rate - a.a)/(a.b-a.a))));
+    if (a && !seeking){
+      const len = a.b - a.a, rel = Math.min(len, Math.max(0, a.off + (ctx.currentTime-a.start)*a.rate - a.a));
+      paintActive(a.id, rel/len, rel, len);
+    }
     else if (eng.queueId==null && eng.sched.every(e=>ctx.currentTime>=e.end) && !eng.paused) stopPlay();
     eng.sched = eng.sched.filter(e => e.end > ctx.currentTime - 1);
   }
@@ -346,13 +366,75 @@ $("#delPiece").onclick = async()=>{
   pieces = pieces.filter(p=>p!==cur); await setCurrent(pieces[0]?.id);
 };
 $("#addBtn").onclick = () => $("#file").click();
-$("#file").onchange = async e => { if (cur && e.target.files.length) await addFiles(e.target.files, cur); e.target.value=""; };
+async function handlePicked(files){
+  const {packs, audios} = await splitFiles(files);
+  if (audios.length && cur && !cur.locked) await addFiles(audios, cur);
+  if (packs.length) await importFiles(packs);
+}
+$("#file").onchange = async e => { const fs=[...e.target.files]; e.target.value=""; if (fs.length) await handlePicked(fs); };
+$("#impBtn").onclick = () => $("#impFile").click();
+$("#impFile").onchange = async e => { const fs=[...e.target.files]; e.target.value=""; if (fs.length) await handlePicked(fs); };
+$("#expBtn").onclick = exportPiece;
+$("#lockBtn").onclick = async()=>{
+  if (!cur) return;
+  if (cur.locked){ if (!confirm(`¿Desbloquear «${cur.name}» para poder editarla?`)) return; cur.locked = false; }
+  else cur.locked = true;
+  await persist(); lastActive=null; renderPieces(); renderList();
+};
+
+/* ---------- Exportar / importar una pieza (un solo archivo .coroloop) ---------- */
+// Formato: "CORO1" + largo de cabecera (4 bytes) + cabecera JSON + audios uno tras otro.
+const MAGIC = new TextEncoder().encode("CORO1");
+async function isPack(f){
+  const h = new Uint8Array(await f.slice(0, MAGIC.length).arrayBuffer());
+  return h.length===MAGIC.length && MAGIC.every((b,i)=>h[i]===b);
+}
+async function splitFiles(files){
+  const packs=[], audios=[];
+  for (const f of files) (await isPack(f) ? packs : audios).push(f);
+  return {packs, audios};
+}
+async function exportPiece(){
+  if (!cur || !cur.sections.length){ toast("La pieza no tiene audios"); return; }
+  const meta = { v:1, name:cur.name, locked:!!cur.locked,
+    sections: cur.sections.map(s=>({name:s.name, selected:s.selected, a:s.a||0, b:s.b||0, duration:s.duration, type:s.blob.type||"", size:s.blob.size})) };
+  const hdr = new TextEncoder().encode(JSON.stringify(meta));
+  const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, hdr.length, true);
+  const blob = new Blob([MAGIC, len, hdr, ...cur.sections.map(s=>s.blob)], {type:"application/octet-stream"});
+  const fname = (cur.name.replace(/[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ _-]+/g,"").trim().replace(/\s+/g,"_") || "pieza") + ".coroloop";
+  const file = new File([blob], fname, {type:"application/octet-stream"});
+  try {
+    if (navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:cur.name}); return; }
+  } catch(e){ if (e.name==="AbortError") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+  toast(`«${fname}» guardado en Descargas. Envíalo por WhatsApp como documento.`);
+}
+async function importPiece(file){
+  const buf = await file.arrayBuffer(), u8 = new Uint8Array(buf);
+  if (!MAGIC.every((b,i)=>u8[i]===b)) throw new Error("formato");
+  const hl = new DataView(buf).getUint32(MAGIC.length, true); let pos = MAGIC.length + 4;
+  const meta = JSON.parse(new TextDecoder().decode(u8.subarray(pos, pos+hl))); pos += hl;
+  const base = meta.name || "Pieza importada", names = new Set(pieces.map(p=>p.name)); let n = base, k = 2;
+  while (names.has(n)) n = `${base} (${k++})`;
+  const p = {id:uid(), name:n, locked:!!meta.locked, sections:[]};
+  for (const m of meta.sections){
+    const blob = new Blob([buf.slice(pos, pos+m.size)], {type:m.type}); pos += m.size;
+    p.sections.push({id:uid(), name:m.name, selected:m.selected!==false, a:m.a||0, b:m.b||0, duration:m.duration, blob});
+  }
+  pieces.push(p); await savePiece(p); return p;
+}
+async function importFiles(files){
+  let last = null;
+  for (const f of files){ try { last = await importPiece(f); } catch(e){ toast(`«${f.name}» no es una pieza válida de Coro Loop`); } }
+  if (last){ await setCurrent(last.id); toast(`Pieza «${last.name}» importada`); }
+}
 $("#selAll").onclick = async()=>{ if(!cur)return; cur.sections.forEach(s=>s.selected=true); await persist(); renderList(); };
 $("#selNone").onclick = async()=>{ if(!cur)return; cur.sections.forEach(s=>s.selected=false); await persist(); renderList(); };
 
 // Deslizadores del tramo A-B
 list.addEventListener("input", e=>{
-  const k = e.target.dataset.r; if (!k) return;
+  const k = e.target.dataset.r; if (!k || cur.locked) return;
   const row = e.target.closest(".row"); const s = cur.sections.find(x=>x.id===row.dataset.id);
   const v = +e.target.value, gap = 0.3;
   let a = rangeA(s), b = rangeB(s, s.duration);
@@ -365,6 +447,7 @@ list.addEventListener("change", async e=>{
   const row = e.target.closest(".row"); if(!row) return;
   const s = cur.sections.find(x=>x.id===row.dataset.id);
   if (e.target.dataset.r){
+    if (cur.locked) return;
     await persist();
     row.querySelector(".name small").textContent = `${fmt(secLen(s))}${(s.a||s.b)?" ✂":""} · toca para empezar`;
     row.querySelector('[data-act="range"]').classList.toggle("on", !!(s.a||s.b));
@@ -381,6 +464,7 @@ list.addEventListener("click", async e=>{
   const row = btn.closest(".row"); const i = cur.sections.findIndex(x=>x.id===row.dataset.id); const s = cur.sections[i];
   const act = btn.dataset.act;
   if (act==="play") return startPlay(s.id);
+  if (cur.locked) return;                       // pieza bloqueada: nada de editar
   if (act==="range"){ openRanges.has(s.id) ? openRanges.delete(s.id) : openRanges.add(s.id); lastActive=null; return renderList(); }
   if (act==="rreset"){ s.a = 0; s.b = 0; await persist(); lastActive=null; renderList(); const x=activeEntry(); if (x && x.id===s.id) restartHere(); return; }
   if (act==="up" && i>0) [cur.sections[i-1],cur.sections[i]] = [cur.sections[i],cur.sections[i-1]];
@@ -389,6 +473,27 @@ list.addEventListener("click", async e=>{
   if (act==="del"){ if(!confirm(`¿Quitar «${s.name}»?`)) return; cur.sections.splice(i,1); bufs.delete(s.id); }
   await persist(); lastActive=null; renderList();
 });
+
+/* Barra de posición: toca o arrastra para saltar a cualquier punto del tramo */
+let seekInfo = null;
+const seekFrac = (e, el) => { const t = el.querySelector(".track").getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - t.left)/t.width)); };
+function seekPreview(el, s, frac){
+  const len = rangeB(s, s.duration) - rangeA(s);
+  el.querySelector("i").style.width = (frac*100).toFixed(1)+"%";
+  el.querySelector(".tm").textContent = fmt1(frac*len)+" / "+fmt1(len);
+}
+list.addEventListener("pointerdown", e=>{
+  const el = e.target.closest(".seek"); if (!el) return;
+  const s = cur.sections.find(x=>x.id===el.closest(".row").dataset.id); if (!s) return;
+  seeking = true; seekInfo = {el, s}; try { el.setPointerCapture(e.pointerId); } catch(_){} seekPreview(el, s, seekFrac(e, el));
+});
+list.addEventListener("pointermove", e=>{ if (seekInfo) seekPreview(seekInfo.el, seekInfo.s, seekFrac(e, seekInfo.el)); });
+list.addEventListener("pointerup", e=>{
+  if (!seekInfo) return; const {el, s} = seekInfo; seekInfo = null; seeking = false;
+  const A = rangeA(s), B = rangeB(s, s.duration);
+  startPlay(s.id, A + seekFrac(e, el)*(B-A));
+});
+list.addEventListener("pointercancel", ()=>{ seekInfo = null; seeking = false; });
 
 $("#playBtn").onclick = togglePlay;
 $("#stopBtn").onclick = stopPlay;
@@ -410,13 +515,17 @@ async function handleShared(){
   if (!/[?&]shared=/.test(location.search) || !("caches" in window)) return;
   history.replaceState(null,"",location.pathname);
   const cache = await caches.open("shared-files"); const reqs = await cache.keys(); if (!reqs.length) return;
-  const files = [];
+  const all = [];
   for (const r of reqs){ const resp = await cache.match(r); const blob = await resp.blob();
     const name = decodeURIComponent(new URL(r.url).pathname.split("/").pop());
-    files.push(new File([blob], name, {type: blob.type})); await cache.delete(r); }
+    all.push(new File([blob], name, {type: blob.type})); await cache.delete(r); }
+  const {packs, audios: files} = await splitFiles(all);   // piezas .coroloop se importan directo
+  if (packs.length) await importFiles(packs);
+  if (!files.length) return;
+  const open = pieces.filter(p=>!p.locked);
   const dlg = $("#shareDlg"), sel = $("#shareSel"), nn = $("#shareNew");
-  sel.innerHTML = pieces.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="__new">＋ Nueva pieza…</option>`;
-  if (cur) sel.value = cur.id; else sel.value="__new";
+  sel.innerHTML = open.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("") + `<option value="__new">＋ Nueva pieza…</option>`;
+  if (cur && !cur.locked) sel.value = cur.id; else sel.value="__new";
   const upd = () => { nn.hidden = sel.value!=="__new"; }; sel.onchange = upd; upd();
   $("#shareTitle").textContent = `Añadir ${files.length} audio(s) a…`;
   dlg.onclose = async () => {

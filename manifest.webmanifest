@@ -1,4 +1,4 @@
-{
+﻿{
   "name": "Coro Loop",
   "short_name": "Coro Loop",
   "description": "Reproduce en loop las secciones de las piezas del coro",
@@ -17,7 +17,7 @@
     "enctype": "multipart/form-data",
     "params": {
       "files": [
-        { "name": "audios", "accept": ["audio/*", ".opus", ".ogg", ".m4a", ".mp3", ".aac", ".wav"] }
+        { "name": "audios", "accept": ["audio/*", "application/octet-stream", ".coroloop", ".opus", ".ogg", ".m4a", ".mp3", ".aac", ".wav"] }
       ]
     }
   }

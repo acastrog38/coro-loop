@@ -144,7 +144,6 @@ dialog .btns .primary{background:var(--accent);color:var(--accent-text);padding:
       <button class="stop" id="stopBtn" aria-label="Detener">■</button>
       <button class="play" id="playBtn" aria-label="Reproducir">▶</button>
     </div>
-    <div class="opts"><span id="status">Listo</span></div>
   </div>
 </footer>
 
@@ -340,7 +339,7 @@ function restartHere(){ // al cambiar velocidad/selección en vivo
 
 /* ---------- UI ---------- */
 const list = $("#list");
-function setStatus(t){ $("#status").textContent = t; }
+function setStatus(t){}
 function renderTransport(){
   $("#playBtn").textContent = (eng.playing && !eng.paused) ? "⏸" : "▶";
   if (eng.playing) setStatus(eng.paused ? "En pausa" : "Reproduciendo");

@@ -80,6 +80,7 @@ ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .row .seek i::after{content:"";position:absolute;right:-8px;top:50%;width:16px;height:16px;margin-top:-8px;border-radius:50%;background:var(--accent)}
 .row .seek .tm{font-size:12px;color:var(--muted);min-width:88px;text-align:right;font-variant-numeric:tabular-nums}
 .empty{text-align:center;color:var(--muted);padding:32px 8px}
+.add[hidden]{display:none}
 .add{display:block;width:100%;margin-top:12px;padding:14px;border:2px dashed var(--line);border-radius:12px;color:var(--accent-fg);text-align:center;font-weight:600}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);
   padding:10px 16px calc(10px + env(safe-area-inset-bottom));z-index:6}
@@ -141,15 +142,8 @@ dialog .btns .primary{background:var(--accent);color:var(--accent-text);padding:
       <button class="play" id="playBtn" aria-label="Reproducir">▶</button>
     </div>
     <div class="opts">
-      <label>Velocidad: <span id="rateLbl">100%</span>
-        <input type="range" id="rate" min="50" max="125" step="5" value="100"></label>
-      <label>Repetir cada sección
-        <select id="reps">
-          <option value="1">1 vez</option><option value="2">2 veces</option><option value="3">3 veces</option>
-          <option value="4">4 veces</option><option value="8">8 veces</option><option value="0">Sin fin</option>
-        </select></label>
-      <label>Al terminar
-        <select id="loop"><option value="1">Volver a empezar (loop)</option><option value="0">Parar</option></select></label>
+      <label>Aviso al reiniciar el loop
+        <select id="chime"><option value="1">🔔 Sonido suave</option><option value="0">🔕 Sin sonido</option></select></label>
       <label>&nbsp;<span id="status" style="padding-top:6px">Listo</span></label>
     </div>
   </div>
@@ -196,7 +190,7 @@ let pieces = [], cur = null;
 const bufs = new Map();           // id de sección -> AudioBuffer
 let ctx;
 const getCtx = () => ctx || (ctx = new (window.AudioContext || window.webkitAudioContext)());
-const settings = { rate:100, reps:1, loop:1 };
+const settings = { chime:1 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem("coro-settings")||"{}")); } catch(e){}
 const saveSettings = () => { try{ localStorage.setItem("coro-settings", JSON.stringify(settings)); }catch(e){} };
 
@@ -210,8 +204,7 @@ async function ensureBuf(sec){
 }
 
 /* ---------- Motor de reproducción (Web Audio, sin cortes) ---------- */
-const eng = { playing:false, paused:false, sched:[], queueId:null, rep:0, nextTime:0, firstOffset:0, timer:null };
-const rate = () => settings.rate/100;
+const eng = { playing:false, paused:false, sched:[], queueId:null, nextTime:0, firstOffset:0, timer:null };
 const selectedSecs = () => cur ? cur.sections.filter(s=>s.selected) : [];
 // Tramo A-B de cada sección (por defecto: toda la sección)
 const rangeA = s => s.a || 0;
@@ -223,8 +216,18 @@ const openRanges = new Set();
 function nextAfter(id){
   const secs = cur.sections; const i = secs.findIndex(s=>s.id===id);
   for (let k=i+1;k<secs.length;k++) if (secs[k].selected) return secs[k].id;
-  if (settings.loop){ const f = secs.find(s=>s.selected); return f ? f.id : null; }
-  return null;
+  const f = secs.find(s=>s.selected); return f ? f.id : null;   // siempre en loop: vuelve a la primera marcada
+}
+// Campanita suave (dos notas cortas y bajitas) en el instante en que el loop vuelve a empezar
+function chimeAt(t){
+  if (!settings.chime) return;
+  [[784, 0], [1175, 0.13]].forEach(([f, d]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+    const s = t + d;
+    g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.09, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.45);
+    o.start(s); o.stop(s + 0.5);
+  });
 }
 function stopSources(){
   for (const e of eng.sched){ try{ e.src.onended=null; e.src.stop(); e.src.disconnect(); }catch(_){} }
@@ -242,7 +245,7 @@ function tick(){
     if (!sec){ eng.queueId = nextAfter(eng.queueId) ; break; }
     const buf = bufs.get(sec.id);
     if (!buf){ ensureBuf(sec); break; }
-    const r = rate(), A = rangeA(sec), B = rangeB(sec, buf.duration);
+    const r = 1, A = rangeA(sec), B = rangeB(sec, buf.duration);
     const off = Math.min(Math.max(eng.firstOffset, A), B-0.05); eng.firstOffset = 0;
     const len = B - off;
     const src = c.createBufferSource(); src.buffer = buf; src.playbackRate.value = r; src.connect(c.destination);
@@ -250,8 +253,10 @@ function tick(){
     src.start(eng.nextTime, off, len);
     eng.sched.push({src, id:sec.id, start:eng.nextTime, end:eng.nextTime+dur, off, rate:r, a:A, b:B});
     eng.nextTime += dur;
-    eng.rep++;
-    if (settings.reps!==0 && eng.rep>=settings.reps){ eng.rep=0; eng.queueId = nextAfter(sec.id); }
+    const nxt = nextAfter(sec.id);
+    const wrapped = nxt != null && cur.sections.findIndex(s=>s.id===nxt) <= cur.sections.findIndex(s=>s.id===sec.id);
+    eng.queueId = nxt;
+    if (wrapped) chimeAt(eng.nextTime);                 // el loop completo terminó y vuelve a arrancar
   }
 }
 async function startPlay(fromId, offset=0){
@@ -266,7 +271,7 @@ async function startPlay(fromId, offset=0){
   for (const s of cur.sections) if (need.has(s.id)) await ensureBuf(s);
   if (!bufs.get(id)){ stopPlay(); return; }
   await c.resume();
-  eng.queueId = id; eng.rep = 0; eng.firstOffset = offset; eng.nextTime = c.currentTime + 0.08;
+  eng.queueId = id; eng.firstOffset = offset; eng.nextTime = c.currentTime + 0.08;
   clearInterval(eng.timer); tick(); eng.timer = setInterval(tick, 100);
   keepAlive(true); setupMediaSession(); setPS("playing"); renderTransport();
 }
@@ -332,8 +337,7 @@ const list = $("#list");
 function setStatus(t){ $("#status").textContent = t; }
 function renderTransport(){
   $("#playBtn").textContent = (eng.playing && !eng.paused) ? "⏸" : "▶";
-  $("#rateLbl").textContent = settings.rate + "%";
-  $("#rate").value = settings.rate; $("#reps").value = settings.reps; $("#loop").value = settings.loop;
+  $("#chime").value = settings.chime;
   if (eng.playing) setStatus(eng.paused ? "En pausa" : "Reproduciendo");
 }
 function renderPieces(){
@@ -346,7 +350,11 @@ function renderPieces(){
 }
 const esc = s => s.replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function renderList(){
-  if (!cur){ list.innerHTML = `<div class="empty">Crea tu primera pieza con el botón ＋ de arriba.</div>`; $("#addBtn").hidden = true; $("#summary").textContent=""; return; }
+  if (!cur){
+    list.innerHTML = `<div class="empty">Para empezar, crea una pieza.<br>Después podrás añadirle los audios.<br><br><button class="add" id="firstPiece">＋ Crear mi primera pieza</button></div>`;
+    $("#firstPiece").onclick = $("#newPiece").onclick;
+    $("#addBtn").hidden = true; $("#summary").textContent=""; return;
+  }
   $("#addBtn").hidden = !!cur.locked;
   if (!cur.sections.length){ list.innerHTML = `<div class="empty">Esta pieza no tiene audios todavía.<br>Pulsa «Añadir audios o videos» o compártelos desde WhatsApp.</div>`; }
   else list.innerHTML = cur.sections.map((s,i)=>{ const L = !!cur.locked; return `
@@ -461,7 +469,11 @@ $("#delPiece").onclick = async()=>{
 $("#addBtn").onclick = () => $("#file").click();
 async function handlePicked(files){
   const {packs, audios} = await splitFiles(files);
-  if (audios.length && cur && !cur.locked) await addFiles(audios, cur);
+  if (audios.length){
+    if (!cur) toast("Primero crea una pieza y luego añade los audios");
+    else if (cur.locked) toast("La pieza está bloqueada: desbloquéala para añadir audios");
+    else await addFiles(audios, cur);
+  }
   if (packs.length) await importFiles(packs);
 }
 $("#file").onchange = async e => { const fs=[...e.target.files]; e.target.value=""; if (fs.length) await handlePicked(fs); };
@@ -590,10 +602,7 @@ list.addEventListener("pointercancel", ()=>{ seekInfo = null; seeking = false; }
 
 $("#playBtn").onclick = togglePlay;
 $("#stopBtn").onclick = stopPlay;
-$("#rate").oninput = e => { settings.rate = +e.target.value; $("#rateLbl").textContent = settings.rate+"%"; };
-$("#rate").onchange = () => { saveSettings(); restartHere(); };
-$("#reps").onchange = e => { settings.reps = +e.target.value; saveSettings(); };
-$("#loop").onchange = e => { settings.loop = +e.target.value; saveSettings(); };
+$("#chime").onchange = e => { settings.chime = +e.target.value; saveSettings(); };
 
 function setMeta(secName){
   if (!("mediaSession" in navigator)) return;

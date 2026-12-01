@@ -1,4 +1,4 @@
-const VERSION = "coro-loop-v5";
+const VERSION = "coro-loop-v6";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
 self.addEventListener("install", e => {
@@ -12,7 +12,7 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
 
-  // Audios compartidos desde otra app (menú "Compartir" de Android)
+  // Audios compartidos desde otra app (menÃº "Compartir" de Android)
   if (req.method === "POST" && url.pathname.endsWith("/share-target")) {
     e.respondWith((async () => {
       const fd = await req.formData();
@@ -30,7 +30,7 @@ self.addEventListener("fetch", e => {
   }
 
   if (req.method !== "GET") return;
-  // Red primero (para recibir actualizaciones), caché si no hay conexión
+  // Red primero (para recibir actualizaciones), cachÃ© si no hay conexiÃ³n
   e.respondWith(fetch(req).then(r => {
     const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); return r;
   }).catch(() => caches.match(req).then(r => r || caches.match("index.html"))));

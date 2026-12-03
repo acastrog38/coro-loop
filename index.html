@@ -349,7 +349,7 @@ function renderPieces(){
   sel.innerHTML = pieces.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("") || `<option>(sin piezas)</option>`;
   if (cur) sel.value = cur.id;
   $("#renPiece").disabled = $("#delPiece").disabled = !cur || !!cur.locked;
-  $("#lockBtn").disabled = $("#expBtn").disabled = !cur;
+  $("#lockBtn").disabled = !cur;
   $("#lockBtn").textContent = (cur && cur.locked) ? "🔒 Bloqueada" : "🔓 Bloquear";
 }
 const esc = s => s.replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
